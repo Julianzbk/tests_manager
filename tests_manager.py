@@ -5,14 +5,19 @@ import sys
 from pathlib import Path
 import re
 from datetime import datetime
+from termcolor import colored
 
 import pyperclip
 
 VERSION = "v21C"
-MODEL = "doubao-seed-1.6-thinking-250715"
+MODEL = "claude-opus-4-1-20250805-slow"
 TEST_VERSION_INDEX_PATH = Path("/home/jbkzhang/code_eval_pipeline/swebench_claude_code/test_version_index")
 TEST_VERSION_INDEXES = [os.path.splitext(os.path.basename(path))[0] for path in TEST_VERSION_INDEX_PATH.glob("*")]
 DUMP = True
+ALLOW_SEND_CLIPBOARD = True
+
+def warning(msg: str):
+    print(colored(msg, "red"))
 
 def get_tests(version: str) -> list[str]:
     with open(TEST_VERSION_INDEX_PATH / f"{version}.json") as f:
@@ -32,7 +37,7 @@ def parse_exit_output() -> tuple[str, str] | None:
     if match:
         instance_id = match.group(1).strip()
     
-    pattern = r"I\):\s*(.*)"
+    pattern = r"I\):\s*(.*)"    # Whole line: Total duration (API): 6m 66.6s
     match = re.search(pattern, text)
     duration = None
     if match:
@@ -43,56 +48,77 @@ def parse_exit_output() -> tuple[str, str] | None:
     else:
         return None
 
-def dict_to_excel_format(save_dict: dict) -> str:
-    return "\n".join([str(v) if v is not None else "" for v in save_dict.values()])
+def dict_to_excel_format(stats_dict: dict) -> str:
+    return "\n".join([str(v) if v is not None else "" for v in stats_dict.values()])
+
+def send_to_clipboard(text: str):
+    if ALLOW_SEND_CLIPBOARD:
+        pyperclip.copy(text)
 
 def dump_text(text: str):
     if not DUMP:
         return
-    path = Path.cwd() / ("dumps")
+    path = Path(__file__).resolve().parent / ("dumps")
     path.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now().strftime("%Y-%m-%d_%H:%M:%S")
-    with open(path / timestamp) as dump:
+    with open(path / timestamp, "w") as dump:
         dump.write(text + "\n")
+
+def load_dump(path: Path, stats_dict: dict, state_header: tuple[str, str] = None) -> dict:
+    with open(path, "r") as dump:
+        lines = dump.readlines()
+        if state_header is not None:
+            assert state_header[0] in lines[0], "State header 0 (Test version) not found!"
+            assert state_header[1] in lines[1], "State header 1 (Model name) not found!"
+        assert "stats_dict:" in lines[2], "Header stats_dict not found!"
+        keys = list(stats_dict.keys())
+        for i in range(len(keys)):
+            if (line := lines[i + 3]) != "\n":
+                stats_dict[keys[i]] = line
+            else:
+                stats_dict[keys[i]] = None
+        return stats_dict
     
 
 def main(args):
     def action_cur():
         print(f"{curr_index+1} {tests[curr_index]}")
-        print(f"bash start.sh {tests[curr_index]} {args.model}")
+        cmd = f"bash start.sh {tests[curr_index]} {args.model}"
+        print(colored(cmd, "green"))
+        send_to_clipboard(cmd)
 
     def action_save_manual():
-        nonlocal tests, save_dict
+        nonlocal tests, stats_dict
         instance_id = input("instance_id: ").strip()
         if instance_id in tests:
-            if save_dict[instance_id] is None:
-                save_dict[instance_id] = input("Execution time (API): ").strip()
+            if stats_dict[instance_id] is None:
+                stats_dict[instance_id] = input("Execution time (API): ").strip()
             else:
-                print("instance_id already in save_dict!")
+                warning("instance_id already in stats_dict!")
         else:
-            print("Invalid instance id.")
+            warning("Invalid instance id.")
     
     def action_save_auto():
-        nonlocal tests, save_dict
+        nonlocal tests, stats_dict
         if (ret := parse_exit_output()) is not None:
             instance_id, duration = ret
         else:
-            print("Could not parse text!")
+            warning("Could not parse text!")
             return
         if instance_id in tests:
-            if save_dict[instance_id] is None:
-                save_dict[instance_id] = duration
+            if stats_dict[instance_id] is None:
+                stats_dict[instance_id] = duration
                 print(f"Saved {instance_id}: {duration}")
             else:
-                print("instance_id already in save_dict!")
+                warning("instance_id already in stats_dict!")
         else:
-            print("Invalid instance id.")
+            warning("Invalid instance id.")
     
     def action_show():
-        nonlocal curr_index, tests, save_dict
+        nonlocal curr_index, tests, stats_dict
         print(f"Procceded to: i={curr_index+1} {tests[curr_index]}")
-        print("save_dict:")
-        for k, v in save_dict.items():
+        print("stats_dict:")
+        for k, v in stats_dict.items():
             print(f"{v}")
 
     def action_skip():
@@ -101,33 +127,67 @@ def main(args):
         if instance_id in tests:
             curr_index = tests.index(instance_id)
         else:
-            print("Invalid instance id.")
+            warning("Invalid instance id.")
+    
+    def action_skipn(n: int):
+        curr_index = n
+        if curr_index >= len(tests):
+            raise ValueError
     
     print(f"Test version: {args.version}")
     print(f"Model name: {args.model}")
     tests = get_tests(args.version)
     curr_index = 0
-    save_dict = {test: None for test in tests}
+    stats_dict = {test: None for test in tests}
 
     while True:
         inpt = input(">> ").strip()
         if inpt in ["cur", "curr", "c"]:
-            # Prints which test should currently be running and a command to run it.
+            # Prints which test should currently be running and sends a command to run it to the clipboard.
             action_cur()
         elif inpt in ["next", "n"]:
-            # Proceed to the next test and returns a command to run it.
+            # Proceed to the next test and sends a command to run it to the clipboard.
             curr_index += 1
-            action_cur()
+            if curr_index < len(tests):
+                action_cur()
+            else:
+                warning("Invalid index!")
+                curr_index -= 1
         elif inpt in ["prev", "p"]:
             # Proceed to the previous test and returns a command to run it.
             curr_index -= 1
-            action_cur()
+            if curr_index >= 0:
+                action_cur()
+            else:
+                warning("Invalid index!")
+                curr_index += 1
         elif inpt == "skip":
             # Skip test execution to a particular instance_id.
             action_skip()
         elif inpt == "skipn":
             # Skip test execution to a particular index.
-            curr_index = int(input("Skip to index: ")) - 1
+            old_index = curr_index
+            try:
+                action_skipn(int(input("Skip to index: ")) - 1)
+            except ValueError:
+                warning("Invalid index!")
+                curr_index = old_index
+        elif "skipn" in inpt:
+            old_index = curr_index
+            try:
+                action_skipn(int(inpt.split(" ")[1]) - 1)
+            except ValueError:
+                warning("Invalid index!")
+                curr_index = old_index
+        
+        elif inpt == "get":
+            instance_id = input("instance_id: ").strip()
+            if instance_id in tests:
+                cmd = f"bash start.sh {instance_id} {args.model}"
+                print(colored(cmd, "red"))
+                send_to_clipboard(cmd)
+            else:
+                warning("Invalid instance id.")
 
         elif inpt in ["save", "s"]:
             # Save the stats of an instance after exiting the sessison.
@@ -140,19 +200,30 @@ def main(args):
             action_show()
         elif inpt in ["copy", "cp"]:
             # Copy the stats dictionay to the clipboard in a excel-friendly form.
-            pyperclip.copy(dict_to_excel_format(save_dict))
+            send_to_clipboard(dict_to_excel_format(stats_dict))
+        elif inpt == "dump":
+            # Dump the contents of stats dictionary in a excel-friendly form.
+            state_header = f"Test version: {args.version}\nModel name: {args.model}\n"
+            dump_text(state_header + "stats_dict:\n" + dict_to_excel_format(stats_dict))
+        elif inpt == "load":
+            try:
+                path = os.path.expanduser(Path(input("Dump path: ").strip()))
+                stats_dict = load_dump(path, stats_dict, (args.version, args.model))
+                print(stats_dict)
+            except FileNotFoundError:
+                warning("Dump path not found!")
         
         elif inpt in ["clear", "clr"]:
             # show and clear the index and stats dictionary.
             action_show()
             curr_index = 0
-            save_dict = {}
+            stats_dict = {}
         elif inpt in ["exit", "exit()"]:
             # show and Exit the program.
             action_show()
             break
         else:
-            print("Command not found.")
+            warning("Command not found.")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
