@@ -10,7 +10,7 @@ from termcolor import colored
 import pyperclip
 
 VERSION = "v21C"
-MODEL = "claude-opus-4-1-20250805-slow"
+MODEL = "claude-sonnet-4-20250514-fast"
 TEST_VERSION_INDEX_PATH = Path("/home/jbkzhang/code_eval_pipeline/swebench_claude_code/test_version_index")
 TEST_VERSION_INDEXES = [os.path.splitext(os.path.basename(path))[0] for path in TEST_VERSION_INDEX_PATH.glob("*")]
 DUMP = True
@@ -30,7 +30,7 @@ def multiline_input(prompt: str) -> str:
     return text
 
 def parse_exit_output() -> tuple[str, str] | None:
-    text = multiline_input("Text: (Ctrl+D to end text.)\n")
+    text = multiline_input("Text: (Ctrl+D to end text.)")
     pattern = r'instance_id:\s*(.*)'
     match = re.search(pattern, text)
     instance_id = None
@@ -108,7 +108,7 @@ def main(args):
         if instance_id in tests:
             if stats_dict[instance_id] is None:
                 stats_dict[instance_id] = duration
-                print(f"Saved {instance_id}: {duration}")
+                print(colored(f"Saved {instance_id}: {duration}", "green"))
             else:
                 warning("instance_id already in stats_dict!")
         else:
@@ -130,6 +130,7 @@ def main(args):
             warning("Invalid instance id.")
     
     def action_skipn(n: int):
+        nonlocal curr_index
         curr_index = n
         if curr_index >= len(tests):
             raise ValueError
@@ -141,6 +142,8 @@ def main(args):
     stats_dict = {test: None for test in tests}
 
     while True:
+        if curr_index == len(tests):
+            print(colored("Test set finished!", "yellow"))
         inpt = input(">> ").strip()
         if inpt in ["cur", "curr", "c"]:
             # Prints which test should currently be running and sends a command to run it to the clipboard.
@@ -214,10 +217,13 @@ def main(args):
                 warning("Dump path not found!")
         
         elif inpt in ["clear", "clr"]:
-            # show and clear the index and stats dictionary.
+            # clear the stats dictionary.
+            action_show()
+            stats_dict = {}
+        elif inpt in ["reset", "rst"]:
+            # reset the test execution index.
             action_show()
             curr_index = 0
-            stats_dict = {}
         elif inpt in ["exit", "exit()"]:
             # show and Exit the program.
             action_show()
