@@ -10,7 +10,7 @@ from termcolor import colored
 import pyperclip
 
 VERSION = "v21C"
-MODEL = "claude-sonnet-4-20250514-fast"
+MODEL = "claude-opus-4-1-20250805-slow"
 TEST_VERSION_INDEX_PATH = Path("/home/jbkzhang/code_eval_pipeline/swebench_claude_code/test_version_index")
 TEST_VERSION_INDEXES = [os.path.splitext(os.path.basename(path))[0] for path in TEST_VERSION_INDEX_PATH.glob("*")]
 DUMP = True
@@ -28,25 +28,6 @@ def multiline_input(prompt: str) -> str:
     print(prompt)
     text = sys.stdin.read()
     return text
-
-def parse_exit_output() -> tuple[str, str] | None:
-    text = multiline_input("Text: (Ctrl+D to end text.)")
-    pattern = r'instance_id:\s*(.*)'
-    match = re.search(pattern, text)
-    instance_id = None
-    if match:
-        instance_id = match.group(1).strip()
-    
-    pattern = r"I\):\s*(.*)"    # Whole line: Total duration (API): 6m 66.6s
-    match = re.search(pattern, text)
-    duration = None
-    if match:
-        duration = match.group(1).strip()
-    
-    if instance_id and duration:
-        return instance_id, duration
-    else:
-        return None
 
 def dict_to_excel_format(stats_dict: dict) -> str:
     return "\n".join([str(v) if v is not None else "" for v in stats_dict.values()])
@@ -98,6 +79,35 @@ def main(args):
         else:
             warning("Invalid instance id.")
     
+    def parse_exit_output() -> tuple[str, str] | None:
+        nonlocal args
+        text = multiline_input("Text: (Ctrl+D to end text.)")
+        pattern = r'instance_id:\s*(.*)'
+        match = re.search(pattern, text)
+        instance_id = None
+        if match:
+            instance_id = match.group(1).strip()
+        
+        pattern = r"I\):\s*(.*)"    # Whole line: Total duration (API): 6m 66.6s
+        match = re.search(pattern, text)
+        duration = None
+        if match:
+            duration = match.group(1).strip()
+        
+        pattern = r'model_name:\s*(.*)'
+        match = re.search(pattern, text)
+        if match:
+            model_name = match.group(1).strip()
+            print(model_name)
+            if model_name != args.model:
+                warning("Wrong model!")
+                return None
+        
+        if instance_id and duration:
+            return instance_id, duration
+        else:
+            return None
+    
     def action_save_auto():
         nonlocal tests, stats_dict
         if (ret := parse_exit_output()) is not None:
@@ -142,7 +152,7 @@ def main(args):
     stats_dict = {test: None for test in tests}
 
     while True:
-        if curr_index == len(tests):
+        if curr_index == len(tests) - 1:
             print(colored("Test set finished!", "yellow"))
         inpt = input(">> ").strip()
         if inpt in ["cur", "curr", "c"]:
@@ -191,7 +201,15 @@ def main(args):
                 send_to_clipboard(cmd)
             else:
                 warning("Invalid instance id.")
-
+        
+        elif inpt == "model":
+            print(f"Model name: {args.model}")
+        elif inpt == "chmodel":
+            model_name = input("Model Name: ").strip()
+            MODEL = model_name
+            args.model = model_name
+            print(colored("New model:", "red"), model_name)
+        
         elif inpt in ["save", "s"]:
             # Save the stats of an instance after exiting the sessison.
             action_save_auto()
@@ -233,15 +251,15 @@ def main(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument('-v', '--version', default="v21C", choices=TEST_VERSION_INDEXES,
+    parser.add_argument('-v', '--version', default=None, choices=TEST_VERSION_INDEXES,
         help='Test version (v1, v21C...)')
-    parser.add_argument('-m', '--model', default="claude-sonnet-4-20250514-fast",
+    parser.add_argument('-m', '--model', default=None,
         help='The full of name of model running.')
     args = parser.parse_args()
     globals_list = globals()
-    if "VERSION" in globals_list and VERSION:
+    if "VERSION" in globals_list and VERSION and args.version is None:
         args.version = VERSION
-    if "MODEL" in globals_list and MODEL:
+    if "MODEL" in globals_list and MODEL and args.model is None:
         args.model = MODEL
     
     print("Tracker for manual execution of SWE-bench + Claude Code.")
