@@ -44,17 +44,20 @@ def dump_text(text: str):
     timestamp = datetime.now().strftime("%Y-%m-%d_%H:%M:%S")
     with open(path / timestamp, "w") as dump:
         dump.write(text + "\n")
+    print("Dumped to file:" + path)
 
 def load_dump(path: Path, stats_dict: dict, state_header: tuple[str, str] = None) -> dict:
+    if not path.exists():
+        path = Path(__file__).resolve().parent / ("dumps") / path.name
     with open(path, "r") as dump:
-        lines = dump.readlines()
+        lines = [line.strip() for line in dump.readlines()]
         if state_header is not None:
             assert state_header[0] in lines[0], "State header 0 (Test version) not found!"
             assert state_header[1] in lines[1], "State header 1 (Model name) not found!"
         assert "stats_dict:" in lines[2], "Header stats_dict not found!"
         keys = list(stats_dict.keys())
         for i in range(len(keys)):
-            if (line := lines[i + 3]) != "\n":
+            if (line := lines[i + 3]):
                 stats_dict[keys[i]] = line
             else:
                 stats_dict[keys[i]] = None
@@ -213,7 +216,7 @@ def main(args):
         elif inpt in ["save", "s"]:
             # Save the stats of an instance after exiting the sessison.
             action_save_auto()
-        elif inpt == "save manual":
+        elif inpt in ["save manual", "sman"]:
             # Manually enter the stats of an instance after exiting the sessison.
             action_save_manual()
         elif inpt == "show":
@@ -229,7 +232,7 @@ def main(args):
         elif inpt == "load":
             try:
                 path = os.path.expanduser(Path(input("Dump path: ").strip()))
-                stats_dict = load_dump(path, stats_dict, (args.version, args.model))
+                stats_dict = load_dump(Path(path), stats_dict, (args.version, args.model))
                 print(stats_dict)
             except FileNotFoundError:
                 warning("Dump path not found!")
