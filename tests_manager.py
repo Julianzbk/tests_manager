@@ -44,7 +44,7 @@ def dump_text(text: str):
     timestamp = datetime.now().strftime("%Y-%m-%d_%H:%M:%S")
     with open(path / timestamp, "w") as dump:
         dump.write(text + "\n")
-    print("Dumped to file:" + path)
+    print("Dumped to file:", path)
 
 def load_dump(path: Path, stats_dict: dict, state_header: tuple[str, str] = None) -> dict:
     if not path.exists():
