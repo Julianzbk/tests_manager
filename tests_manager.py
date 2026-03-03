@@ -11,7 +11,7 @@ import pyperclip
 
 VERSION = "v21C"
 MODEL = "claude-opus-4-1-20250805-slow"
-TEST_VERSION_INDEX_PATH = Path("/home/jbkzhang/code_eval_pipeline/swebench_claude_code/test_version_index")
+TEST_VERSION_INDEX_PATH = Path("/home/julianzbk/code_eval_pipeline/swebench_claude_code/test_version_index")
 TEST_VERSION_INDEXES = [os.path.splitext(os.path.basename(path))[0] for path in TEST_VERSION_INDEX_PATH.glob("*")]
 DUMP = True
 ALLOW_SEND_CLIPBOARD = True
